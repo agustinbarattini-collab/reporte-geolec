@@ -3,7 +3,7 @@
 Página web (GitHub Pages) que lee en vivo la hoja **Base** de la planilla *GEOLEC GESTION 2026* y muestra:
 
 1. **General**: ingresos y egresos por mes, abiertos por rubro (suma de *Total $ C/IVA*), con filtro por año (campaña) y por estado: realizado (R) / presupuestado (P).
-2. **Detalle por rubro**: se elige un rubro y se abre por sub-rubro, mes a mes.
+2. **Detalle por rubro**: se elige un rubro y se abre por sub-rubro, mes a mes. Si el rubro tiene ingresos y egresos (por ejemplo Arrendamiento), se muestra el neto: los egresos restan, igual que el signo de la columna AE.
 3. **Por proveedor**: desplegable de proveedores en orden alfabético y filtros de rubro, año y mes; ingresos y egresos por mes y cada movimiento con su fecha.
 4. **Distribución gastos casa**: rubro Casa en tres períodos de cuatro meses (desde 2027: Dic del año anterior–Mar, Abr–Jul, Ago–Nov); 50% SVG y 50% en tercios entre los Coll.
 

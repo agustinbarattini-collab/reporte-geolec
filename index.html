@@ -309,13 +309,16 @@ function netChart(el,vals){
 function stackChart(el,series){
   const W=1000,H=320,m={t:12,r:8,b:28,l:64},iw=W-m.l-m.r,ih=H-m.t-m.b;
   const totals=Array(12).fill(0).map((_,i)=>series.reduce((a,s)=>a+s.vals[i],0));
-  const max=niceMax(Math.max(...totals,0));const y=v=>m.t+ih-v/max*ih;const bw=iw/12,b=bw*0.56;
+  const up=Array(12).fill(0).map((_,i)=>series.reduce((a,s)=>a+Math.max(0,s.vals[i]),0)),dn=Array(12).fill(0).map((_,i)=>series.reduce((a,s)=>a+Math.min(0,s.vals[i]),0));
+  const hi=niceMax(Math.max(...up,0)),lo=Math.min(...dn)<0?-niceMax(-Math.min(...dn)):0;const y=v=>m.t+(hi-v)/(hi-lo)*ih;const bw=iw/12,b=bw*0.56;
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img">`;
-  for(let t=0;t<=4;t++){const v=max*t/4;s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${m.l-8}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--text3)">${shortM(v)}</text>`}
-  for(let i=0;i<12;i++){const x=m.l+i*bw+(bw-b)/2;let acc=0;const vis=series.filter(se=>se.vals[i]>0);
-    vis.forEach((se,k)=>{const v=se.vals[i];const y1=y(acc+v),y0=y(acc);const last=k===vis.length-1;const h=y0-y1-(k>0?2:0);
-      if(h>0)s+=`<path d="${barPath(x,y1,b,h,last?3:0)}" fill="${se.color}"/>`;acc+=v});
-    if(totals[i]>0)s+=`<text x="${x+b/2}" y="${y(totals[i])-5}" text-anchor="middle" font-size="10.5" fill="var(--text2)">${shortM(totals[i])}</text>`;
+  const ticks=lo<0?[lo,lo/2,0,hi/2,hi]:[0,hi/4,hi/2,hi*3/4,hi];
+  for(const v of ticks){s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${m.l-8}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--text3)">${shortM(v)}</text>`}
+  for(let i=0;i<12;i++){const x=m.l+i*bw+(bw-b)/2;
+    for(const sg of [1,-1]){let acc=0;const vis=series.filter(se=>se.vals[i]*sg>0);
+      vis.forEach((se,k)=>{const v=se.vals[i];const a=y(acc),c=y(acc+v);const last=k===vis.length-1;const h=Math.abs(a-c)-(k>0?2:0);
+        if(h>0){if(sg>0)s+=`<path d="${barPath(x,c,b,h,last?3:0)}" fill="${se.color}"/>`;else s+=`<rect x="${x}" y="${a+(k>0?2:0)}" width="${b}" height="${h}" fill="${se.color}"/>`}acc+=v})}
+    if(totals[i]!==0)s+=`<text x="${x+b/2}" y="${totals[i]>0||up[i]>0?y(up[i])-5:y(dn[i])+13}" text-anchor="middle" font-size="10.5" fill="${totals[i]<0?'var(--neg)':'var(--text2)'}">${shortM(totals[i])}</text>`;
     s+=`<text x="${m.l+i*bw+bw/2}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--text2)">${MESES[i]}</text>`;
     s+=`<rect class="hit" data-i="${i}" x="${m.l+i*bw}" y="${m.t}" width="${bw}" height="${ih}" fill="transparent"/>`}
   s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--text3)"/></svg>`;el.innerHTML=s;
@@ -326,7 +329,7 @@ function stackChart(el,series){
 function cell(o,i,cls=''){
   const v=i==null?pickT(o):pick(o,i);const p=i==null?tot(o).P:o.P[i];
   const showP=state.desglose&&state.estado==='T'&&p!==0;
-  return `<td class="${v===0?'z':''} ${cls}">${v===0?'–':fmt.format(Math.round(v))}${showP?`<span class="pp">P ${fmt.format(Math.round(p))}</span>`:''}</td>`}
+  return `<td class="${v===0?'z':v<0?'neg':''} ${cls}">${v===0?'–':fmt.format(Math.round(v))}${showP?`<span class="pp">P ${fmt.format(Math.round(p))}</span>`:''}</td>`}
 const head=first=>`<thead><tr><th>${first}</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total ${state.anio}</th></tr></thead>`;
 
 /* ---------- render ---------- */
@@ -380,18 +383,20 @@ function renderRubro(yr){
   const sel=$('#fRubro');sel.innerHTML=opts.map(o=>`<option>${o}</option>`).join('');
   if(!state.rubro||!opts.includes(state.rubro))state.rubro=opts.includes('Casa')?'Casa':opts[0];
   sel.value=state.rubro;
-  const rows=yr.filter(d=>d.rubro===state.rubro);
-  const movs=[...new Set(rows.map(d=>d.mov))];
+  const rows0=yr.filter(d=>d.rubro===state.rubro);
+  const movs=[...new Set(rows0.map(d=>d.mov))];const mixto=movs.length>1;
+  // rubro con ingresos y egresos: se usa el valor con signo (como la columna AE): ingresos suman, egresos restan
+  const rows=mixto?rows0.map(d=>d.mov==='EGRESOS'?{...d,v:-d.v}:d):rows0;
   const subs=sumBy(rows,d=>(movs.length>1?(d.mov==='INGRESOS'?'Ingreso · ':'Egreso · '):'')+d.sub);
-  const keys=[...subs.keys()].sort((a,b)=>pickT(subs.get(b))-pickT(subs.get(a)));
+  const keys=[...subs.keys()].sort((a,b)=>Math.abs(pickT(subs.get(b)))-Math.abs(pickT(subs.get(a))));
   const all=empty();for(const o of subs.values())add(all,o);const ta=tot(all);
   const k=state.estado==='R'?ta.R:state.estado==='P'?ta.P:ta.R+ta.P;
-  const top=keys.filter(x=>pickT(subs.get(x))>0);
+  const top=keys.filter(x=>pickT(subs.get(x))!==0);const absT=top.reduce((a,x)=>a+Math.abs(pickT(subs.get(x))),0);
   const avg=k/Math.max(1,new Set(rows.filter(passRP).map(d=>d.mes)).size);
   $('#kpisRubro').innerHTML=`
-    <div class="kpi"><div class="l">Total ${state.rubro} ${state.anio}</div><div class="v">${money(k)}</div><div class="d">Realizado ${money(ta.R)} · Presup. ${money(ta.P)}</div></div>
-    <div class="kpi"><div class="l">Promedio por mes con movimiento</div><div class="v">${money(avg)}</div><div class="d">${movs.map(m=>m==='INGRESOS'?'Ingresos':'Egresos').join(' y ')||'Sin movimientos'}</div></div>
-    <div class="kpi"><div class="l">Sub-rubro principal</div><div class="v" style="font-size:18px">${top[0]||'–'}</div><div class="d">${top[0]?money(pickT(subs.get(top[0])))+' · '+(k?Math.round(pickT(subs.get(top[0]))/k*100):0)+'% del total':''}</div></div>`;
+    <div class="kpi"><div class="l">${mixto?'Neto':'Total'} ${state.rubro} ${state.anio}</div><div class="v${mixto&&k<0?' neg':''}">${money(k)}</div><div class="d">Realizado ${money(ta.R)} · Presup. ${money(ta.P)}</div></div>
+    <div class="kpi"><div class="l">Promedio por mes con movimiento</div><div class="v">${money(avg)}</div><div class="d">${mixto?'Ingresos menos egresos':movs.map(m=>m==='INGRESOS'?'Ingresos':'Egresos').join('')||'Sin movimientos'}</div></div>
+    <div class="kpi"><div class="l">Sub-rubro principal</div><div class="v" style="font-size:18px">${top[0]||'–'}</div><div class="d">${top[0]?money(pickT(subs.get(top[0])))+' · '+(absT?Math.round(Math.abs(pickT(subs.get(top[0])))/absT*100):0)+'% del movimiento':''}</div></div>`;
 
   // chart: hasta 7 sub-rubros + "Otros"
   const lim=top.length>8?7:8;const main=top.slice(0,lim),rest=top.slice(lim);
@@ -403,7 +408,7 @@ function renderRubro(yr){
 
   let t=head('Sub-rubro')+'<tbody>';
   for(const x of keys){const o=subs.get(x);if(tot(o).R+tot(o).P===0)continue;t+=`<tr><td>${x}</td>${MESES.map((_,i)=>cell(o,i)).join('')}${cell(o,null)}</tr>`}
-  t+=`<tr class="tot"><td>Total ${state.rubro}</td>${MESES.map((_,i)=>cell(all,i)).join('')}${cell(all,null)}</tr>`;
+  t+=`<tr class="tot"><td>${mixto?'Neto':'Total'} ${state.rubro}</td>${MESES.map((_,i)=>cell(all,i)).join('')}${cell(all,null)}</tr>`;
   $('#tblRubro').innerHTML=t+'</tbody>';
 }
 
