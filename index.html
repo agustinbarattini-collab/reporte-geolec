@@ -30,7 +30,7 @@ button{cursor:pointer;min-width:0}
 .seg button{border:0;border-radius:0;padding:6px 12px;background:transparent;color:var(--text2)}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
 .status{margin-left:auto;font-size:12px;color:var(--text3);text-align:right}
-nav.tabs{display:flex;gap:4px;margin-bottom:20px}
+nav.tabs{display:flex;gap:4px;margin-bottom:20px;overflow-x:auto}nav.tabs a{white-space:nowrap}
 nav.tabs a{padding:8px 14px;border-radius:8px;color:var(--text2);text-decoration:none;font-weight:550}
 nav.tabs a.on{background:var(--surface);color:var(--text);border:1px solid var(--border)}
 section{margin-bottom:40px}
@@ -110,6 +110,7 @@ tr.click:hover td{background:var(--bg)}
     <a href="#general" class="on" data-tab="general">1 · General</a>
     <a href="#rubro" data-tab="rubro">2 · Detalle por rubro</a>
     <a href="#proveedor" data-tab="proveedor">3 · Por proveedor</a>
+    <a href="#casa" data-tab="casa">4 · Distribución gastos casa</a>
   </nav>
 
   <!-- ============ SECCIÓN 1 ============ -->
@@ -173,6 +174,22 @@ tr.click:hover td{background:var(--bg)}
       <h3>Todos los proveedores del año</h3>
       <div class="tablewrap" style="max-height:420px;overflow:auto"><table id="tblProvRank"></table></div>
       <p class="note">Hacé clic en un proveedor para ver su detalle.</p>
+    </div>
+  </section>
+
+  <!-- ============ SECCIÓN 4 ============ -->
+  <section id="sec-casa" class="hidden">
+    <h2>4 · Distribución gastos casa</h2>
+    <p class="lead" id="casaLead"></p>
+    <div class="kpis" id="kpisCasa"></div>
+    <div class="card">
+      <h3>Gasto de la casa por período y sub-rubro</h3>
+      <div class="tablewrap"><table id="tblCasaSub"></table></div>
+    </div>
+    <div class="card">
+      <h3>Cuánto paga cada parte</h3>
+      <div class="tablewrap"><table id="tblCasaDist"></table></div>
+      <p class="note">Los gastos de la casa se cubren entre retiros. Del total, el 50% lo paga SVG y el 50% restante se reparte en tercios entre los Coll (Diego, Agus y Sebas).</p>
     </div>
   </section>
 </main>
@@ -357,6 +374,7 @@ function render(){
 
   renderRubro(yr);
   renderProv(yr);
+  renderCasa();
 }
 
 function renderRubro(yr){
@@ -429,17 +447,46 @@ function renderProv(yr){
   $('#tblProvRank').querySelectorAll('tr.click').forEach(tr=>tr.onclick=()=>{state.prov=tr.dataset.k;$('#fProv').value=names.get(state.prov);renderProv(inYear());$('#sec-proveedor').scrollIntoView({behavior:'smooth'})});
 }
 
+/* ---------- sección 4: distribución gastos casa ---------- */
+const PARTES=[['SVG',1/2],['Coll Diego',1/6],['Coll Agus',1/6],['Coll Sebas',1/6],['MVG',0]];
+function periodosCasa(Y){const yy=n=>String(n).slice(-2);
+  return [
+    {n:`Dic ${yy(Y-1)} – Mar ${yy(Y)}`,m:[[Y-1,12],[Y,1],[Y,2],[Y,3]]},
+    {n:`Abr – Jul ${yy(Y)}`,m:[[Y,4],[Y,5],[Y,6],[Y,7]]},
+    {n:`Ago – Nov ${yy(Y)}`,m:[[Y,8],[Y,9],[Y,10],[Y,11]]}]}
+function renderCasa(){
+  const Y=+state.anio;const per=periodosCasa(Y);
+  const casa=DATA.filter(d=>d.mov==='EGRESOS'&&d.rubro==='Casa'&&passRP(d));
+  const inP=(d,p)=>p.m.some(([a,m])=>+d.anio===a&&d.mes===m);
+  // si no hay datos de diciembre del año anterior, mostrar "Ene – Mar"
+  per.forEach((p,i)=>{if(i===0&&!casa.some(d=>+d.anio===Y-1&&d.mes===12))p.n=`Ene – Mar ${String(Y).slice(-2)}`});
+  const subs=new Map();const tp=per.map(()=>0);
+  for(const d of casa)per.forEach((p,i)=>{if(inP(d,p)){const o=subs.get(d.sub)||per.map(()=>0);o[i]+=d.v;subs.set(d.sub,o);tp[i]+=d.v}});
+  const total=tp.reduce((a,b)=>a+b,0);
+  $('#casaLead').innerHTML=`Rubro <b>Casa</b>, campaña ${Y}: tres períodos de cuatro meses${per[0].n.startsWith('Dic')?', desde diciembre del año anterior hasta noviembre':', de enero a noviembre (diciembre pasa al primer período del año siguiente)'}. ${state.estado==='T'?'Incluye realizado y presupuestado.':state.estado==='R'?'Sólo realizado.':'Sólo presupuestado.'}`;
+  $('#kpisCasa').innerHTML=`<div class="kpi"><div class="l">Total gasto casa ${Y}</div><div class="v">${money(total)}</div><div class="d">${per.map((p,i)=>p.n+': '+money(tp[i])).join(' · ')}</div></div>`+
+    PARTES.filter(x=>x[1]>0).slice(0,2).map(([n,f])=>`<div class="kpi"><div class="l">${n==='SVG'?'SVG (50%)':'Cada Coll (1/6): Diego, Agus, Sebas'}</div><div class="v">${money(total*f)}</div><div class="d">${n==='SVG'?'50% del total':'50% restante en tercios'}</div></div>`).join('');
+  const hd=first=>`<thead><tr><th>${first}</th>${per.map(p=>`<th>${p.n}</th>`).join('')}<th>Total ${Y}</th></tr></thead>`;
+  const td=v=>`<td class="${Math.round(v)===0?'z':''}">${Math.round(v)===0?'–':fmt.format(Math.round(v))}</td>`;
+  const keys=[...subs.keys()].sort((a,b)=>a.localeCompare(b,'es'));
+  $('#tblCasaSub').innerHTML=hd('Sub-rubro')+'<tbody>'+keys.map(k=>{const o=subs.get(k);return `<tr><td>${esc(k)}</td>${o.map(td).join('')}${td(o.reduce((a,b)=>a+b,0))}</tr>`}).join('')+
+    `<tr class="tot"><td>Total de gasto por período</td>${tp.map(td).join('')}${td(total)}</tr></tbody>`;
+  $('#tblCasaDist').innerHTML=`<thead><tr><th>Parte</th><th>%</th>${per.map(p=>`<th>${p.n}</th>`).join('')}<th>Total ${Y}</th></tr></thead><tbody>`+
+    PARTES.map(([n,f])=>`<tr><td><b>${n}</b></td><td>${f===0?'0%':f===.5?'50%':'16,67%'}</td>${tp.map(v=>td(v*f)).join('')}${td(total*f)}</tr>`).join('')+
+    `<tr class="tot"><td>Total</td><td>100%</td>${tp.map(td).join('')}${td(total)}</tr></tbody>`;
+}
+
 /* ---------- navegación y filtros ---------- */
 function go(tab){state.tab=tab;document.querySelectorAll('nav.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.tab===tab));
-  for(const x of ['general','rubro','proveedor'])$('#sec-'+x).classList.toggle('hidden',tab!==x);
-  if(location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);if(DATA.length){renderRubro(inYear());renderProv(inYear())}scrollTo({top:0})}
+  for(const x of ['general','rubro','proveedor','casa'])$('#sec-'+x).classList.toggle('hidden',tab!==x);
+  if(location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);if(DATA.length){renderRubro(inYear());renderProv(inYear());renderCasa()}scrollTo({top:0})}
 document.querySelectorAll('nav.tabs a').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.tab)});
 function seg(id,fn){document.querySelectorAll(`#${id} button`).forEach(b=>b.onclick=()=>{document.querySelectorAll(`#${id} button`).forEach(x=>x.setAttribute('aria-pressed',x===b));fn(b.dataset.v);render()})}
 seg('fEstado',v=>state.estado=v);seg('fDesglose',v=>state.desglose=v==='1');
 $('#fAnio').onchange=e=>{state.anio=e.target.value;render()};
 $('#fRubro').onchange=e=>{state.rubro=e.target.value;renderRubro(inYear())};
 $('#btnReload').onclick=load;
-if(['#rubro','#proveedor'].includes(location.hash))go(location.hash.slice(1));
+if(['#rubro','#proveedor','#casa'].includes(location.hash))go(location.hash.slice(1));
 $('#fProv').oninput=e=>{const k=pkey(e.target.value);if(DATA.some(d=>pkey(d.prov)===k)){state.prov=k;renderProv(inYear())}};
 function entrar(cfg){SHEET_ID=cfg.id;GID=cfg.gid;sessionStorage.setItem('geolec_acceso',JSON.stringify(cfg));$('#login').remove();load()}
 $('#loginForm').onsubmit=async e=>{e.preventDefault();const b=$('#loginBtn');b.disabled=true;b.textContent='Verificando…';
