@@ -4,6 +4,7 @@ Página web (GitHub Pages) que lee en vivo la hoja **Base** de la planilla *GEOL
 
 1. **General**: ingresos y egresos por mes, abiertos por rubro (suma de *Total $ C/IVA*), con filtro por año (campaña) y por estado: realizado (R) / presupuestado (P).
 2. **Detalle por rubro**: se elige un rubro y se abre por sub-rubro, mes a mes.
+3. **Por proveedor**: se busca un proveedor y se ven sus ingresos y egresos por mes y cada movimiento con su fecha.
 
 ## Acceso
 
@@ -20,5 +21,5 @@ git commit -am "Cambio de clave" && git push
 
 - Se leen al abrir la página y con el botón **Actualizar datos**: no hace falta volver a publicar nada cuando se carga la planilla.
 - La planilla tiene que seguir compartida como *cualquier persona con el enlace puede ver*.
-- Columnas usadas: Movimiento, Campaña, Mes, Rubro, Sub-Rubro, Total $ C/IVA, Real/ Presup. Se buscan por nombre de encabezado.
+- Columnas usadas: Movimiento, Campaña, Fecha, Mes, Rubro, Sub-Rubro, Detalle, Proveedor, Total $ C/IVA, Real/ Presup, Factura. Se buscan por nombre de encabezado.
 - Rubros y sub-rubros se agrupan sin distinguir mayúsculas ni espacios de más (por ejemplo "SOCIOS " y "Socios" son el mismo rubro).

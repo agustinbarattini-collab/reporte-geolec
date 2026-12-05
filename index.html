@@ -83,7 +83,7 @@ tr.click:hover td{background:var(--bg)}
 </div>
 <header>
   <h1>Geolec SA · Reporte de gestión y presupuesto</h1>
-  <p class="sub">Ingresos y egresos por rubro y mes, con lo realizado y lo presupuestado. Los datos se leen en vivo de la planilla <i>GEOLEC GESTION 2026</i> (hoja Base).</p>
+  <p class="sub">Ingresos y egresos por rubro y mes, con lo realizado y lo presupuestado.</p>
 </header>
 <main>
   <div class="filters">
@@ -109,6 +109,7 @@ tr.click:hover td{background:var(--bg)}
   <nav class="tabs">
     <a href="#general" class="on" data-tab="general">1 · General</a>
     <a href="#rubro" data-tab="rubro">2 · Detalle por rubro</a>
+    <a href="#proveedor" data-tab="proveedor">3 · Por proveedor</a>
   </nav>
 
   <!-- ============ SECCIÓN 1 ============ -->
@@ -148,6 +149,30 @@ tr.click:hover td{background:var(--bg)}
     <div class="card">
       <h3>Tabla por sub-rubro y mes</h3>
       <div class="tablewrap"><table id="tblRubro"></table></div>
+    </div>
+  </section>
+
+  <!-- ============ SECCIÓN 3 ============ -->
+  <section id="sec-proveedor" class="hidden">
+    <h2>3 · Movimientos por proveedor</h2>
+    <p class="lead">Elegí un proveedor para ver sus ingresos y egresos por mes y cada movimiento con su fecha.</p>
+    <div class="filters" style="position:static;border:0;padding:0 0 16px;margin:0">
+      <label>Proveedor (escribí para buscar)<input id="fProv" list="lstProv" autocomplete="off" style="font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 10px;min-width:320px"></label>
+      <datalist id="lstProv"></datalist>
+    </div>
+    <div class="kpis" id="kpisProv"></div>
+    <div class="card">
+      <h3>Por mes</h3>
+      <div class="tablewrap"><table id="tblProvMes"></table></div>
+    </div>
+    <div class="card">
+      <h3 id="ttlProvMov">Movimientos</h3>
+      <div class="tablewrap"><table id="tblProvMov"></table></div>
+    </div>
+    <div class="card">
+      <h3>Todos los proveedores del año</h3>
+      <div class="tablewrap" style="max-height:420px;overflow:auto"><table id="tblProvRank"></table></div>
+      <p class="note">Hacé clic en un proveedor para ver su detalle.</p>
     </div>
   </section>
 </main>
@@ -195,19 +220,19 @@ async function load(){
     const rows=parseCSV(await r.text());
     const h=rows[0].map(x=>norm(x).toLowerCase());
     const col=n=>{const i=h.indexOf(n);if(i<0)throw new Error('No se encontró la columna "'+n+'"');return i};
-    const iM=col('movimiento'),iA=col('campaña'),iMes=col('mes'),iR=col('rubro'),iS=col('sub-rubro'),iT=col('total $ c/iva'),iU=col('real/ presup');
+    const iM=col('movimiento'),iA=col('campaña'),iMes=col('mes'),iR=col('rubro'),iS=col('sub-rubro'),iT=col('total $ c/iva'),iU=col('real/ presup'),iP=col('proveedor'),iF=col('fecha'),iDet=col('detalle'),iFac=h.indexOf('factura');
     DATA=[];
     for(const x of rows.slice(1)){
       const mov=norm(x[iM]).toUpperCase();if(mov!=='INGRESOS'&&mov!=='EGRESOS')continue;
       const mes=Math.round(num(x[iMes]));if(!(mes>=1&&mes<=12))continue;
-      DATA.push({mov,anio:norm(x[iA]),mes,rubro:title(x[iR])||'(Sin rubro)',sub:title(x[iS])||'(Sin sub-rubro)',v:num(x[iT]),rp:norm(x[iU]).toUpperCase()==='P'?'P':'R'});
+      DATA.push({mov,anio:norm(x[iA]),mes,rubro:title(x[iR])||'(Sin rubro)',sub:title(x[iS])||'(Sin sub-rubro)',v:num(x[iT]),rp:norm(x[iU]).toUpperCase()==='P'?'P':'R',prov:norm(x[iP])||'(Sin proveedor)',fecha:norm(x[iF]),det:norm(x[iDet]),fac:iFac>=0?norm(x[iFac]):''});
     }
     const anios=[...new Set(DATA.map(d=>d.anio))].sort();
     const sel=$('#fAnio');const prev=state.anio;
     sel.innerHTML=anios.map(a=>`<option>${a}</option>`).join('');
     state.anio=anios.includes(prev)?prev:(anios.includes(String(new Date().getFullYear()))?String(new Date().getFullYear()):anios[0]);
     sel.value=state.anio;
-    $('#status').innerHTML=`${DATA.length} movimientos · leído ${new Date().toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short'})}<br><a href="https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit#gid=${GID}" target="_blank" rel="noopener" style="color:inherit">Abrir planilla</a>`;
+    $('#status').textContent='';
     render();
   }catch(e){$('#err').textContent='No se pudieron leer los datos de la planilla: '+e.message+'. Verificá que la planilla siga compartida "cualquier persona con el enlace".';$('#err').style.display='block';$('#status').textContent='Error'}
 }
@@ -331,6 +356,7 @@ function render(){
   $('#tblGeneral').querySelectorAll('tr.click').forEach(tr=>tr.onclick=()=>{state.rubro=tr.dataset.rubro;go('rubro')});
 
   renderRubro(yr);
+  renderProv(yr);
 }
 
 function renderRubro(yr){
@@ -366,17 +392,55 @@ function renderRubro(yr){
   $('#tblRubro').innerHTML=t+'</tbody>';
 }
 
+/* ---------- sección 3: proveedor ---------- */
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const pkey=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
+const fdate=s=>{const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);return m?new Date(+m[3],m[2]-1,+m[1]):null};
+function renderProv(yr){
+  const names=new Map();for(const d of DATA){const k=pkey(d.prov);if(!names.has(k))names.set(k,d.prov)}
+  const vol=new Map();for(const d of yr.filter(passRP)){const k=pkey(d.prov);vol.set(k,(vol.get(k)||0)+Math.abs(d.v))}
+  $('#lstProv').innerHTML=[...names.values()].sort((a,b)=>a.localeCompare(b,'es')).map(n=>`<option value="${esc(n)}">`).join('');
+  if(!state.prov||!names.has(state.prov))state.prov=[...vol.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0]||[...names.keys()][0];
+  if(document.activeElement!==$('#fProv'))$('#fProv').value=names.get(state.prov)||'';
+  const rows=yr.filter(d=>pkey(d.prov)===state.prov);
+  const I=empty(),E=empty();for(const d of rows)(d.mov==='INGRESOS'?I:E)[d.rp][d.mes-1]+=d.v;
+  const ti=pickT(I),te=pickT(E),n=rows.filter(passRP).length;
+  $('#kpisProv').innerHTML=`
+    <div class="kpi"><div class="l"><i class="sw" style="background:var(--ing)"></i>Ingresos ${state.anio}</div><div class="v">${money(ti)}</div><div class="d">Realizado ${money(tot(I).R)} · Presup. ${money(tot(I).P)}</div></div>
+    <div class="kpi"><div class="l"><i class="sw" style="background:var(--egr)"></i>Egresos ${state.anio}</div><div class="v">${money(te)}</div><div class="d">Realizado ${money(tot(E).R)} · Presup. ${money(tot(E).P)}</div></div>
+    <div class="kpi"><div class="l">Neto (ingresos − egresos)</div><div class="v ${ti-te<0?'neg':'pos'}">${money(ti-te)}</div><div class="d">${n} movimiento${n===1?'':'s'}</div></div>`;
+  const net={R:I.R.map((v,i)=>v-E.R[i]),P:I.P.map((v,i)=>v-E.P[i])};
+  let t=head('Concepto')+'<tbody>';
+  t+=`<tr><td>Ingresos</td>${MESES.map((_,i)=>cell(I,i)).join('')}${cell(I,null)}</tr>`;
+  t+=`<tr><td>Egresos</td>${MESES.map((_,i)=>cell(E,i)).join('')}${cell(E,null)}</tr>`;
+  t+=`<tr class="tot res"><td>Neto</td>${MESES.map((_,i)=>{const v=pick(net,i);return `<td class="${v<0?'neg':v>0?'pos':'z'}">${v===0?'–':fmt.format(Math.round(v))}</td>`}).join('')}<td class="${pickT(net)<0?'neg':'pos'}">${fmt.format(Math.round(pickT(net)))}</td></tr>`;
+  $('#tblProvMes').innerHTML=t+'</tbody>';
+  const mv=rows.filter(passRP).sort((a,b)=>(fdate(a.fecha)||0)-(fdate(b.fecha)||0)||a.mes-b.mes);
+  $('#ttlProvMov').textContent=`Movimientos de ${names.get(state.prov)||''} (${mv.length})`;
+  const th=['Fecha','Mes','Movimiento','Rubro','Sub-rubro','Detalle','Factura','Estado','Importe'];
+  $('#tblProvMov').innerHTML=`<thead><tr>${th.map((x,i)=>`<th style="text-align:${i<8?'left':'right'}">${x}</th>`).join('')}</tr></thead><tbody>`+
+    (mv.length?mv.map(d=>`<tr><td>${esc(d.fecha)}</td><td style="text-align:left">${MESES[d.mes-1]}</td><td style="text-align:left">${d.mov==='INGRESOS'?'Ingreso':'Egreso'}</td><td style="text-align:left">${esc(d.rubro)}</td><td style="text-align:left">${esc(d.sub)}</td><td style="text-align:left;white-space:normal;min-width:160px">${esc(d.det)}</td><td style="text-align:left">${esc(d.fac)}</td><td style="text-align:left">${d.rp==='P'?'<i>Presupuestado</i>':'Realizado'}</td><td class="${d.mov==='INGRESOS'?'pos':''}">${d.mov==='INGRESOS'?'':'−'}${fmt.format(Math.round(d.v))}</td></tr>`).join('')
+      :`<tr><td colspan="9" class="z" style="text-align:left">Sin movimientos para este proveedor con los filtros elegidos.</td></tr>`)+'</tbody>';
+  // ranking
+  const agg=new Map();for(const d of yr.filter(passRP)){const k=pkey(d.prov);const o=agg.get(k)||{i:0,e:0,n:0};d.mov==='INGRESOS'?o.i+=d.v:o.e+=d.v;o.n++;agg.set(k,o)}
+  const rk=[...agg.entries()].sort((a,b)=>(b[1].i+b[1].e)-(a[1].i+a[1].e));
+  $('#tblProvRank').innerHTML=`<thead><tr><th>Proveedor</th><th>Movimientos</th><th>Ingresos</th><th>Egresos</th><th>Neto</th></tr></thead><tbody>`+
+    rk.map(([k,o])=>`<tr class="click" data-k="${esc(k)}"${k===state.prov?' style="font-weight:650"':''}><td>${esc(names.get(k))}</td><td>${o.n}</td><td class="${o.i?'':'z'}">${o.i?fmt.format(Math.round(o.i)):'–'}</td><td class="${o.e?'':'z'}">${o.e?fmt.format(Math.round(o.e)):'–'}</td><td class="${o.i-o.e<0?'neg':'pos'}">${fmt.format(Math.round(o.i-o.e))}</td></tr>`).join('')+'</tbody>';
+  $('#tblProvRank').querySelectorAll('tr.click').forEach(tr=>tr.onclick=()=>{state.prov=tr.dataset.k;$('#fProv').value=names.get(state.prov);renderProv(inYear());$('#sec-proveedor').scrollIntoView({behavior:'smooth'})});
+}
+
 /* ---------- navegación y filtros ---------- */
 function go(tab){state.tab=tab;document.querySelectorAll('nav.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.tab===tab));
-  $('#sec-general').classList.toggle('hidden',tab!=='general');$('#sec-rubro').classList.toggle('hidden',tab!=='rubro');
-  if(location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);if(DATA.length)renderRubro(inYear());scrollTo({top:0})}
+  for(const x of ['general','rubro','proveedor'])$('#sec-'+x).classList.toggle('hidden',tab!==x);
+  if(location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);if(DATA.length){renderRubro(inYear());renderProv(inYear())}scrollTo({top:0})}
 document.querySelectorAll('nav.tabs a').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.tab)});
 function seg(id,fn){document.querySelectorAll(`#${id} button`).forEach(b=>b.onclick=()=>{document.querySelectorAll(`#${id} button`).forEach(x=>x.setAttribute('aria-pressed',x===b));fn(b.dataset.v);render()})}
 seg('fEstado',v=>state.estado=v);seg('fDesglose',v=>state.desglose=v==='1');
 $('#fAnio').onchange=e=>{state.anio=e.target.value;render()};
 $('#fRubro').onchange=e=>{state.rubro=e.target.value;renderRubro(inYear())};
 $('#btnReload').onclick=load;
-if(location.hash==='#rubro')go('rubro');
+if(['#rubro','#proveedor'].includes(location.hash))go(location.hash.slice(1));
+$('#fProv').oninput=e=>{const k=pkey(e.target.value);if(DATA.some(d=>pkey(d.prov)===k)){state.prov=k;renderProv(inYear())}};
 function entrar(cfg){SHEET_ID=cfg.id;GID=cfg.gid;sessionStorage.setItem('geolec_acceso',JSON.stringify(cfg));$('#login').remove();load()}
 $('#loginForm').onsubmit=async e=>{e.preventDefault();const b=$('#loginBtn');b.disabled=true;b.textContent='Verificando…';
   try{entrar(await abrir($('#loginPass').value))}catch{$('#loginErr').textContent='Contraseña incorrecta';$('#loginPass').value='';$('#loginPass').focus()}
